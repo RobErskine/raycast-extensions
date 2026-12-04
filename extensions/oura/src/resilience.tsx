@@ -2,7 +2,7 @@ import { List, updateCommandMetadata, Icon, Color } from "@raycast/api";
 import { oura } from "./utils/ouraData";
 import { getDate } from "./utils/datetime";
 import { ResilienceResponse } from "./types";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 export default function Command() {
   const resilience = oura(
@@ -14,7 +14,7 @@ export default function Command() {
   }
 
   if (resilience.error) {
-    return <Unauthorized />;
+    return <ErrorView error={resilience.error} />;
   }
 
   if (!resilience.data.data.length) {

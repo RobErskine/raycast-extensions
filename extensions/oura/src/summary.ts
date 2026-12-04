@@ -2,7 +2,8 @@ import { updateCommandMetadata } from "@raycast/api";
 import { getDate } from "./utils/datetime";
 import { ReadinessResponse, SleepResponse, ActivityResponse } from "./types";
 import { convertMeters, numberWithCommas } from "./utils/measurement";
-import { getAccessToken } from "./oauth";
+import { ouraFetch } from "./utils/ouraData";
+import { NotSignedInError } from "./oauth";
 
 interface AllStatus {
   readiness: ReadinessResponse;
@@ -10,29 +11,16 @@ interface AllStatus {
   activity: ActivityResponse;
 }
 
-const ouraUrl = `https://api.ouraring.com/v2/usercollection/`;
-
-const fetchData = async (): Promise<AllStatus | undefined> => {
+const fetchData = async (): Promise<AllStatus | NotSignedInError | undefined> => {
   try {
-    const accessToken = await getAccessToken();
-    const headers = {
-      Authorization: `Bearer ${accessToken}`,
-    };
-
-    const [readinessRes, sleepRes, activityRes] = await Promise.all([
-      fetch(`${ouraUrl}daily_readiness?start_date=${getDate()}&end_date=${getDate()}`, { headers }),
-      fetch(`${ouraUrl}daily_sleep?start_date=${getDate()}&end_date=${getDate()}`, { headers }),
-      fetch(`${ouraUrl}daily_activity?start_date=${getDate()}&end_date=${getDate(1)}`, { headers }),
-    ]);
-
-    if (!readinessRes.ok || !sleepRes.ok || !activityRes.ok) {
-      throw new Error("Failed to fetch Oura summary data.");
-    }
-
     const [readinessJson, sleepJson, activityJson] = await Promise.all([
-      readinessRes.json(),
-      sleepRes.json(),
-      activityRes.json(),
+      ouraFetch<ReadinessResponse["data"]>(
+        `usercollection/daily_readiness?start_date=${getDate()}&end_date=${getDate()}`,
+      ),
+      ouraFetch<SleepResponse["data"]>(`usercollection/daily_sleep?start_date=${getDate()}&end_date=${getDate()}`),
+      ouraFetch<ActivityResponse["data"]>(
+        `usercollection/daily_activity?start_date=${getDate()}&end_date=${getDate(1)}`,
+      ),
     ]);
 
     return {
@@ -42,16 +30,16 @@ const fetchData = async (): Promise<AllStatus | undefined> => {
     };
   } catch (error) {
     console.error("Error fetching data:", error);
-    return undefined;
+    return error instanceof NotSignedInError ? error : undefined;
   }
 };
 
 export default async function Command() {
   const data = await fetchData();
 
-  if (!data) {
+  if (!data || data instanceof NotSignedInError) {
     await updateCommandMetadata({
-      subtitle: `Readiness, Sleep, and Activity from Oura`,
+      subtitle: data ? "Open an Oura command to sign in" : "Readiness, Sleep, and Activity from Oura",
     });
     return;
   }

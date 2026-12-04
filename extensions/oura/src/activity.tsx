@@ -5,7 +5,7 @@ import { ActivityResponse } from "./types";
 import { minutesFormatted, convertMeters, numberWithCommas } from "./utils/measurement";
 import { Color } from "@raycast/api";
 import { getProgressStatus } from "./utils/measurement";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 function distanceToGoal(distance: number) {
   // if distance is negative, we've already met the goal
@@ -44,7 +44,7 @@ export default function Command() {
   }
 
   if (activity.error) {
-    return <Unauthorized />;
+    return <ErrorView error={activity.error} />;
   }
 
   if (!activity.data.data.length) {

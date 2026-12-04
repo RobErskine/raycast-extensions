@@ -17,13 +17,20 @@ Get data from your [Oura ring experience](https://ouraring.com) to keep track of
 
 ## Getting set up
 
-In order to get your Oura data directly available in Raycast, follow these steps:
+Run any Oura command and choose **Sign in with Oura**. Approve access on Oura's website, and you'll be sent back to Raycast. That's it: no API keys or developer apps needed.
 
-1. Visit [Oura on the web](https://cloud.ouraring.com/user/sign-in).
-2. Click the "Developer" icon in the bottom right (it looks like "</>") to open the developer portal.
-3. Create a new application and set the Redirect URI to `https://raycast.com/redirect?packageName=Extension`.
-4. Copy the Client ID and Client Secret for your new application.
-5. Paste those values into the "Oura Client ID" and "Oura Client Secret" fields in this extension's preferences.
-6. Run any command to complete the OAuth sign-in flow.
+Some data requires an active Oura Membership.
 
-For more details about the API changes see [Oura's documentation](https://cloud.ouraring.com/v2/docs)
+### Using your own Oura developer app (optional)
+
+If you'd rather use your own Oura API application:
+
+1. Create an application at [developer.ouraring.com](https://developer.ouraring.com) with the Redirect URI `https://raycast.com/redirect?packageName=Extension`.
+2. Enter its Client ID and Client Secret in the extension's **Custom Client ID** and **Custom Client Secret** preferences.
+3. Run any command to sign in.
+
+To switch back to the built-in sign-in, clear both fields.
+
+## Privacy
+
+Your Oura data goes straight from Oura to your Mac and is stored only there. See the [Privacy Policy](./PRIVACY.md) and [Terms of Use](./TERMS.md).

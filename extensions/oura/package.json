@@ -94,19 +94,19 @@
   "preferences": [
     {
       "key": "client_id",
-      "title": "Oura Client ID",
+      "title": "Custom Client ID",
       "name": "client_id",
-      "description": "Your Oura OAuth client ID.",
-      "required": true,
+      "description": "Optional. Leave blank to sign in with the built-in Oura app. Only set this to use your own Oura developer app.",
+      "required": false,
       "type": "password",
       "defaultValue": ""
     },
     {
       "key": "client_secret",
-      "title": "Oura Client Secret",
+      "title": "Custom Client Secret",
       "name": "client_secret",
-      "description": "Your Oura OAuth client secret.",
-      "required": true,
+      "description": "Optional. Required only if you set a Custom Client ID.",
+      "required": false,
       "type": "password",
       "defaultValue": ""
     },

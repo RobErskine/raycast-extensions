@@ -1,7 +1,7 @@
 import { List, openExtensionPreferences, Action, ActionPanel } from "@raycast/api";
 import { oura } from "./utils/ouraData";
 import { convertHeight, convertWeight } from "./utils/measurement";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 interface UserResponse {
   isLoading: boolean;
@@ -20,7 +20,7 @@ export default function Command() {
   const personalInfo = oura("usercollection/personal_info") as UserResponse;
 
   if (personalInfo.error) {
-    return <Unauthorized />;
+    return <ErrorView error={personalInfo.error} />;
   }
 
   return (

@@ -1,5 +1,14 @@
 # Oura Changelog
 
+## [Sign in with Oura] - {PR_MERGE_DATE}
+
+- Sign in with your Oura account directly. You no longer need to create an Oura developer app or enter a Client ID and Secret.
+- Your own Client ID and Secret are now optional, for anyone who prefers their own Oura app. Existing setups keep working.
+- Errors now explain what went wrong (bad credentials, expired session, inactive membership, rate limit) instead of always showing "Authorization Needed".
+- Expired or revoked sessions now recover with a fresh sign-in instead of failing.
+- Requests only the Oura permissions the extension uses: email, personal, daily and workout.
+- Added a Privacy Policy and Terms of Use.
+
 ## [Added Menu Bar Command] - 2026-03-16
 
 - Added Oura Menu Bar command: see Readiness, Sleep, and Activity scores at a glance in the menu bar

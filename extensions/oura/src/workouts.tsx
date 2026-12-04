@@ -3,7 +3,7 @@ import { oura } from "./utils/ouraData";
 import { getDate, getTimeDifference, calculatePastDate } from "./utils/datetime";
 import { WorkoutResponse } from "./types";
 import { convertMeters, numberWithCommas } from "./utils/measurement";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 type ActivityData = {
   id: string;
@@ -75,7 +75,7 @@ export default function Command(props: LaunchProps<{ arguments: Arguments.Workou
   }
 
   if (workouts.error) {
-    return <Unauthorized />;
+    return <ErrorView error={workouts.error} />;
   }
 
   const wToday = workouts?.data.data.reverse();

@@ -3,7 +3,7 @@ import { oura } from "./utils/ouraData";
 import { getDate } from "./utils/datetime";
 import { ReadinessResponse } from "./types";
 import { getProgressStatus } from "./utils/measurement";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 const loading = `Loading...`;
 
@@ -31,7 +31,7 @@ export default function Command() {
   }
 
   if (readiness.error) {
-    return <Unauthorized />;
+    return <ErrorView error={readiness.error} />;
   }
 
   if (!readiness.data.data.length) {

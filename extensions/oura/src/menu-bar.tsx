@@ -1,6 +1,8 @@
 import { MenuBarExtra, launchCommand, LaunchType, getPreferenceValues, openCommandPreferences } from "@raycast/api";
 import { useCachedPromise } from "@raycast/utils";
-import { getAccessToken } from "./oauth";
+import { ouraFetch } from "./utils/ouraData";
+import { describeError } from "./error-view";
+import { ActivityResponse, ReadinessResponse, SleepResponse } from "./types";
 import { getDate } from "./utils/datetime";
 import { convertMeters, numberWithCommas } from "./utils/measurement";
 
@@ -12,23 +14,14 @@ interface OuraScores {
   distance: number | null;
 }
 
-const OURA_API_URL = "https://api.ouraring.com/v2/usercollection/";
-
 async function fetchScores(): Promise<OuraScores> {
-  const accessToken = await getAccessToken();
-  const headers = { Authorization: `Bearer ${accessToken}` };
-
-  const [readinessRes, sleepRes, activityRes] = await Promise.all([
-    fetch(`${OURA_API_URL}daily_readiness?start_date=${getDate()}&end_date=${getDate()}`, { headers }),
-    fetch(`${OURA_API_URL}daily_sleep?start_date=${getDate()}&end_date=${getDate()}`, { headers }),
-    fetch(`${OURA_API_URL}daily_activity?start_date=${getDate()}&end_date=${getDate(1)}`, { headers }),
+  const [readiness, sleep, activity] = await Promise.all([
+    ouraFetch<ReadinessResponse["data"]>(
+      `usercollection/daily_readiness?start_date=${getDate()}&end_date=${getDate()}`,
+    ),
+    ouraFetch<SleepResponse["data"]>(`usercollection/daily_sleep?start_date=${getDate()}&end_date=${getDate()}`),
+    ouraFetch<ActivityResponse["data"]>(`usercollection/daily_activity?start_date=${getDate()}&end_date=${getDate(1)}`),
   ]);
-
-  if (!readinessRes.ok || !sleepRes.ok || !activityRes.ok) {
-    throw new Error("Failed to fetch Oura data");
-  }
-
-  const [readiness, sleep, activity] = await Promise.all([readinessRes.json(), sleepRes.json(), activityRes.json()]);
 
   return {
     readiness: readiness?.data?.[0]?.score ?? null,
@@ -66,7 +59,8 @@ export default function Command() {
     >
       {error ? (
         <MenuBarExtra.Section>
-          <MenuBarExtra.Item title="Failed to load data" />
+          <MenuBarExtra.Item title={describeError(error).title} />
+          <MenuBarExtra.Item title="Open Oura Readiness" onAction={() => launchCommandSafely("readiness")} />
           <MenuBarExtra.Item title="Refresh" onAction={() => revalidate()} />
           <MenuBarExtra.Item title="Open Extension Preferences" onAction={() => openCommandPreferences()} />
         </MenuBarExtra.Section>

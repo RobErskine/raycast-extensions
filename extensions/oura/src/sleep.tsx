@@ -3,7 +3,7 @@ import { oura } from "./utils/ouraData";
 import { getDate } from "./utils/datetime";
 import { SleepResponse } from "./types";
 import { getProgressStatus } from "./utils/measurement";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 export default function Command() {
   const sleep = oura(`usercollection/daily_sleep?start_date=${getDate()}&end_date=${getDate()}`) as SleepResponse;
@@ -25,7 +25,7 @@ export default function Command() {
   }
 
   if (sleep.error) {
-    return <Unauthorized />;
+    return <ErrorView error={sleep.error} />;
   }
 
   if (!sleep.data.data.length) {

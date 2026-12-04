@@ -1,148 +1,215 @@
-import { OAuth, getPreferenceValues, LocalStorage } from "@raycast/api";
-import { Preference } from "./types";
+import { environment, getPreferenceValues, LaunchType, LocalStorage, OAuth } from "@raycast/api";
 
 const AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
-const TOKEN_URL = "https://api.ouraring.com/oauth/token";
-const SCOPES = "email personal daily heartrate tag workout session spo2";
+const OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token";
 
-// Lock configuration
+// Built-in "Oura for Raycast" app. The client ID is public; its secret lives only in the
+// token relay, which adds it to token requests before forwarding them to Oura.
+const SHARED_CLIENT_ID = "22106d07-0aa1-4ea2-a0d3-73bec7dd7a43";
+const TOKEN_RELAY_URL = "https://oura-raycast-auth.roberskine.com/token";
+
+// Only the scopes the commands read: personal info (incl. email), daily summaries, workouts.
+const SCOPES = "email personal daily workout";
+
+export const USER_AGENT = "Raycast-Oura/3.0";
+
+// Which client ID the stored tokens were issued to. Refresh tokens only work with that client.
+const TOKEN_OWNER_KEY = "oura_token_client_id";
+
+// Cross-command lock: refresh tokens are single-use, so two commands refreshing at once
+// (e.g. menu bar + background summary) would log the user out.
 const LOCK_KEY = "oura_auth_lock";
-const LOCK_TIMEOUT_MS = 30000; // 30 seconds
-const RETRY_DELAY_MS = 2000; // 2 seconds
-const MAX_RETRIES = 5;
+const LOCK_TIMEOUT_MS = 120_000;
+const LOCK_POLL_MS = 1_000;
 
 const client = new OAuth.PKCEClient({
   redirectMethod: OAuth.RedirectMethod.Web,
   providerName: "Oura",
   providerIcon: "command-icon.png",
-  description: "Connect your Oura account to read your data.",
+  description: "Connect your Oura account to see your sleep, readiness and activity in Raycast.",
 });
 
-function getPreferences(): Preference {
-  const preferences = getPreferenceValues<Preference>();
-  if (!preferences.client_id || !preferences.client_secret) {
-    throw new Error("Missing Oura client credentials. Please set them in preferences.");
+/** No usable tokens and we can't show the sign-in overlay (background launch). */
+export class NotSignedInError extends Error {
+  constructor() {
+    super("Not connected to Oura. Open any Oura command to sign in.");
+    this.name = "NotSignedInError";
   }
-  return preferences;
 }
 
-export async function getAccessToken(): Promise<string> {
-  await authorize();
-  const tokenSet = await client.getTokens();
-  if (!tokenSet?.accessToken) {
-    throw new Error("Missing access token. Please re-authenticate.");
+/** The token endpoint rejected a code exchange or refresh. */
+export class TokenRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly usingCustomCredentials: boolean,
+  ) {
+    super(message);
+    this.name = "TokenRequestError";
   }
-  return tokenSet.accessToken;
 }
 
-async function authorize(retryCount = 0): Promise<void> {
-  // First check: if we already have valid tokens, return immediately
-  const tokenSet = await client.getTokens();
-  if (tokenSet?.accessToken) {
-    if (tokenSet.refreshToken && tokenSet.isExpired()) {
-      await client.setTokens(await refreshTokens(tokenSet.refreshToken));
-    }
-    return;
+interface Credentials {
+  clientId: string;
+  clientSecret?: string;
+  tokenUrl: string;
+}
+
+function getCredentials(): Credentials {
+  const { client_id, client_secret } = getPreferenceValues<Preferences>();
+  const clientId = client_id?.trim();
+  const clientSecret = client_secret?.trim();
+
+  if (clientId && clientSecret) {
+    return { clientId, clientSecret, tokenUrl: OURA_TOKEN_URL };
   }
-
-  // Check for existing lock (another command is authorizing)
-  const lockValue = await LocalStorage.getItem<string>(LOCK_KEY);
-  if (lockValue) {
-    const lockTime = parseInt(lockValue, 10);
-    if (Date.now() - lockTime < LOCK_TIMEOUT_MS) {
-      // Another command is authorizing, wait and retry
-      console.log("Another authorization in progress, waiting...");
-      if (retryCount >= MAX_RETRIES) {
-        throw new Error("Authorization timeout: another authorization is taking too long.");
-      }
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
-      return authorize(retryCount + 1);
-    }
-    // Lock is stale, we can proceed
-    console.log("Found stale lock, clearing and proceeding...");
+  if (clientId || clientSecret) {
+    throw new TokenRequestError(
+      "Only one of Client ID and Client Secret is set. Fill in both to use your own Oura app, or clear both to use the built-in sign-in.",
+      0,
+      true,
+    );
   }
+  return { clientId: SHARED_CLIENT_ID, tokenUrl: TOKEN_RELAY_URL };
+}
 
-  // Acquire lock
-  await LocalStorage.setItem(LOCK_KEY, Date.now().toString());
-  console.log("Lock acquired, starting authorization...");
+let inFlight: Promise<string> | undefined;
 
-  try {
-    // CRITICAL: Re-check for tokens after acquiring the lock!
-    // Another command may have completed authorization while we were waiting
-    const tokensAfterLock = await client.getTokens();
-    if (tokensAfterLock?.accessToken) {
-      console.log("Tokens already exist (another command completed auth), skipping...");
-      if (tokensAfterLock.refreshToken && tokensAfterLock.isExpired()) {
-        await client.setTokens(await refreshTokens(tokensAfterLock.refreshToken));
+/** Returns a valid access token, refreshing or signing in as needed. */
+export function getAccessToken(): Promise<string> {
+  inFlight ??= resolveAccessToken().finally(() => {
+    inFlight = undefined;
+  });
+  return inFlight;
+}
+
+/** Drops stored tokens so the next request starts a fresh sign-in. */
+export async function signOut(): Promise<void> {
+  await client.removeTokens();
+  await LocalStorage.removeItem(TOKEN_OWNER_KEY);
+}
+
+async function resolveAccessToken(): Promise<string> {
+  const creds = getCredentials();
+
+  const cached = await usableTokens(creds);
+  if (cached && !cached.isExpired()) return cached.accessToken;
+
+  return withLock(async () => {
+    // Another command may have refreshed or signed in while we waited for the lock.
+    const tokens = await usableTokens(creds);
+    if (tokens && !tokens.isExpired()) return tokens.accessToken;
+
+    if (tokens?.refreshToken) {
+      try {
+        const refreshed = await requestTokens(creds, {
+          grant_type: "refresh_token",
+          refresh_token: tokens.refreshToken,
+        });
+        refreshed.refresh_token ??= tokens.refreshToken;
+        return await storeTokens(creds, refreshed);
+      } catch (error) {
+        // A rejected refresh token (revoked, already used, or issued to another app) can't be
+        // retried; fall through to a fresh sign-in. Other failures (network, 5xx) bubble up.
+        if (!(error instanceof TokenRequestError) || error.status === 0 || error.status >= 500) throw error;
+        await signOut();
       }
-      return;
     }
 
-    const preferences = getPreferences();
+    if (environment.launchType === LaunchType.Background) throw new NotSignedInError();
+
     const authRequest = await client.authorizationRequest({
       endpoint: AUTHORIZE_URL,
-      clientId: preferences.client_id,
+      clientId: creds.clientId,
       scope: SCOPES,
     });
-
     const { authorizationCode } = await client.authorize(authRequest);
-    await client.setTokens(await fetchTokens(authRequest, authorizationCode));
-    console.log("Authorization complete, tokens saved.");
-  } finally {
-    // Always release the lock
-    await LocalStorage.removeItem(LOCK_KEY);
-    console.log("Lock released.");
-  }
+    return storeTokens(
+      creds,
+      await requestTokens(creds, {
+        grant_type: "authorization_code",
+        code: authorizationCode,
+        redirect_uri: authRequest.redirectURI,
+        code_verifier: authRequest.codeVerifier,
+      }),
+    );
+  });
 }
 
-async function fetchTokens(authRequest: OAuth.AuthorizationRequest, authCode: string): Promise<OAuth.TokenResponse> {
-  const preferences = getPreferences();
-  const params = new URLSearchParams();
+/** Stored tokens, or undefined if there are none or they belong to a different Oura app. */
+async function usableTokens(creds: Credentials): Promise<OAuth.TokenSet | undefined> {
+  const tokens = await client.getTokens();
+  if (!tokens?.accessToken) return undefined;
 
-  params.append("client_id", preferences.client_id.trim());
-  params.append("client_secret", preferences.client_secret.trim());
-  params.append("code", authCode);
-  params.append("grant_type", "authorization_code");
-  params.append("redirect_uri", authRequest.redirectURI);
-  params.append("code_verifier", authRequest.codeVerifier);
-  params.append("scope", SCOPES);
+  // Tokens saved by v2.x have no owner recorded; those always came from the user's own app.
+  const owner = (await LocalStorage.getItem<string>(TOKEN_OWNER_KEY)) ?? (creds.clientSecret ? creds.clientId : null);
+  if (owner !== creds.clientId) {
+    await signOut();
+    return undefined;
+  }
+  return tokens;
+}
 
-  const response = await fetch(TOKEN_URL, {
+async function storeTokens(creds: Credentials, response: OAuth.TokenResponse): Promise<string> {
+  await client.setTokens(response);
+  await LocalStorage.setItem(TOKEN_OWNER_KEY, creds.clientId);
+  return response.access_token;
+}
+
+async function requestTokens(creds: Credentials, params: Record<string, string>): Promise<OAuth.TokenResponse> {
+  const body = new URLSearchParams({ ...params, client_id: creds.clientId });
+  if (creds.clientSecret) body.set("client_secret", creds.clientSecret);
+
+  const response = await fetch(creds.tokenUrl, {
     method: "POST",
-    body: params,
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
+    body,
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    console.error("fetch tokens error status:", response.status);
-    console.error("fetch tokens error body:", errorText);
-    throw new Error(`${response.statusText}: ${errorText}`);
+    const detail = await response.text();
+    console.error(`Oura token request (${params.grant_type}) failed: ${response.status} ${detail}`);
+    throw new TokenRequestError(
+      describeTokenError(response.status, detail, creds),
+      response.status,
+      !!creds.clientSecret,
+    );
   }
 
   return (await response.json()) as OAuth.TokenResponse;
 }
 
-async function refreshTokens(refreshToken: string): Promise<OAuth.TokenResponse> {
-  const preferences = getPreferences();
-  const params = new URLSearchParams();
+function describeTokenError(status: number, detail: string, creds: Credentials): string {
+  const custom = !!creds.clientSecret;
+  if (status === 401 || detail.includes("invalid_client")) {
+    return custom
+      ? "Oura rejected the Client ID or Client Secret in preferences. Check them against your app at developer.ouraring.com (the secret may have been reset), or clear both to use the built-in sign-in."
+      : "Oura rejected the extension's built-in app credentials. Please report this to the extension author.";
+  }
+  if (detail.includes("invalid_grant")) {
+    return "Your Oura session expired or was revoked. Sign in again.";
+  }
+  if (status >= 500) {
+    return custom
+      ? "Oura's sign-in service is unavailable. Try again shortly."
+      : "The Oura sign-in relay is unavailable. Try again shortly.";
+  }
+  return `Oura sign-in failed (HTTP ${status}).`;
+}
 
-  params.append("client_id", preferences.client_id.trim());
-  params.append("client_secret", preferences.client_secret.trim());
-  params.append("refresh_token", refreshToken.trim());
-  params.append("grant_type", "refresh_token");
-  params.append("scope", SCOPES);
-
-  const response = await fetch(TOKEN_URL, {
-    method: "POST",
-    body: params,
-  });
-
-  if (!response.ok) {
-    console.error("refresh tokens error:", await response.text());
-    throw new Error(response.statusText);
+async function withLock<T>(fn: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  for (;;) {
+    const held = Number(await LocalStorage.getItem<string>(LOCK_KEY));
+    if (!held || Date.now() - held > LOCK_TIMEOUT_MS) break; // free or stale
+    if (Date.now() > deadline) throw new Error("Timed out waiting for another Oura sign-in to finish.");
+    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
   }
 
-  const tokenResponse = (await response.json()) as OAuth.TokenResponse;
-  tokenResponse.refresh_token = tokenResponse.refresh_token ?? refreshToken;
-  return tokenResponse;
+  await LocalStorage.setItem(LOCK_KEY, Date.now().toString());
+  try {
+    return await fn();
+  } finally {
+    await LocalStorage.removeItem(LOCK_KEY);
+  }
 }

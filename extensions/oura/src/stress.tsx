@@ -3,7 +3,7 @@ import { oura } from "./utils/ouraData";
 import { getDate } from "./utils/datetime";
 import { minutesFormatted } from "./utils/measurement";
 import { StressResponse } from "./types";
-import Unauthorized from "./unauthorized";
+import ErrorView from "./error-view";
 
 export default function Command() {
   const stress = oura(`usercollection/daily_stress?start_date=${getDate(-14)}&end_date=${getDate()}`) as StressResponse;
@@ -13,7 +13,7 @@ export default function Command() {
   }
 
   if (stress.error) {
-    return <Unauthorized />;
+    return <ErrorView error={stress.error} />;
   }
 
   if (!stress.data.data.length) {
