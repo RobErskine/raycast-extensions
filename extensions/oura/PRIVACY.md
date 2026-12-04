@@ -22,10 +22,10 @@ The extension only reads data. It never writes to or changes your Oura account.
 ## How your data flows
 
 1. **Signing in.** You approve access on Oura's own website. Oura sends a one-time authorization code back to Raycast.
-2. **Getting a token.** Oura requires the extension's app secret to turn that code into an access token, and the secret can't be safely shipped inside a desktop extension. So that one exchange, and later token refreshes, go through a small token relay I run on Cloudflare Workers. The relay adds the secret, forwards the request to Oura and passes Oura's response back. It doesn't store or log authorization codes, access tokens or refresh tokens, and **no Oura health data ever passes through it**.
+2. **Getting a token.** Oura requires the extension's app secret to turn that code into an access token, and the secret can't be safely shipped inside a desktop extension. So that exchange, and later token refreshes, go through [Raycast's OAuth proxy](https://oauth.raycast.com), a service Raycast runs for extensions. The proxy adds the app secret, forwards the request to Oura and passes Oura's response (your tokens) back to your Mac. Raycast states that the proxy doesn't store app secrets or client IDs. I don't operate the proxy and can't see any data that passes through it. **Only sign-in and token-refresh requests use the proxy. Your Oura health data never passes through it.**
 3. **Reading your data.** The extension calls Oura's API directly from your Mac with your access token. Responses come straight to your Mac.
 
-If you enter your own Oura developer app's Client ID and Client Secret in the extension preferences, the relay isn't used at all. Every request goes directly between your Mac and Oura.
+If you enter your own Oura developer app's Client ID and Client Secret in the extension preferences, the proxy isn't used at all. Every request goes directly between your Mac and Oura.
 
 ## What's stored, and where
 
@@ -41,7 +41,7 @@ Raycast's handling of data inside the Raycast app is covered by [Raycast's priva
 
 ## Sharing
 
-I don't sell, rent or share your data with anyone. Because I don't receive your Oura data, I have nothing to share. The only third parties involved are Oura, which provides the data; Raycast, which runs the extension on your Mac; and Cloudflare, which hosts the token relay described above.
+I don't sell, rent or share your data with anyone. Because I don't receive your Oura data, I have nothing to share. The only third parties involved are Oura, which provides the data, and Raycast, which runs the extension on your Mac and operates the sign-in proxy described above.
 
 ## Your choices: revoking access and deleting data
 

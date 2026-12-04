@@ -32,7 +32,7 @@ TO THE FULLEST EXTENT PERMITTED BY LAW, NEITHER I NOR ANY THIRD-PARTY SERVICE PR
 
 ## Availability and changes
 
-The extension and its sign-in relay are offered free, without any guarantee of availability. I may change, suspend or discontinue them at any time, for example if Oura changes or withdraws API access. I may update these terms; the effective date above will change when I do, and continuing to use the extension means you accept the updated terms.
+The extension is offered free, without any guarantee of availability. I may change, suspend or discontinue it at any time, for example if Oura changes or withdraws API access. I may update these terms; the effective date above will change when I do, and continuing to use the extension means you accept the updated terms.
 
 ## Contact
 

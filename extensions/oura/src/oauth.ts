@@ -1,12 +1,15 @@
 import { environment, getPreferenceValues, LaunchType, LocalStorage, OAuth } from "@raycast/api";
 
-const AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
+const OURA_AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
 const OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token";
 
-// Built-in "Oura for Raycast" app. The client ID is public; its secret lives only in the
-// token relay, which adds it to token requests before forwarding them to Oura.
+// Built-in "Oura for Raycast" app, via Raycast's PKCE proxy (https://oauth.raycast.com).
+// Oura requires the client secret for every token request; the proxy URLs carry it encrypted
+// and the proxy adds it server-side, so the secret never ships in the extension.
 const SHARED_CLIENT_ID = "22106d07-0aa1-4ea2-a0d3-73bec7dd7a43";
-const TOKEN_RELAY_URL = "https://oura-raycast-auth.roberskine.com/token";
+const PROXY_AUTHORIZE_URL = "PASTE_PROXY_AUTHORIZE_URL";
+const PROXY_TOKEN_URL = "PASTE_PROXY_TOKEN_URL";
+const PROXY_REFRESH_TOKEN_URL = "PASTE_PROXY_REFRESH_TOKEN_URL";
 
 // Only the scopes the commands read: personal info (incl. email), daily summaries, workouts.
 const SCOPES = "email personal daily workout";
@@ -51,8 +54,11 @@ export class TokenRequestError extends Error {
 
 interface Credentials {
   clientId: string;
+  /** Set only for a user's own Oura app; those requests go straight to Oura. */
   clientSecret?: string;
+  authorizeUrl: string;
   tokenUrl: string;
+  refreshTokenUrl: string;
 }
 
 function getCredentials(): Credentials {
@@ -61,7 +67,13 @@ function getCredentials(): Credentials {
   const clientSecret = client_secret?.trim();
 
   if (clientId && clientSecret) {
-    return { clientId, clientSecret, tokenUrl: OURA_TOKEN_URL };
+    return {
+      clientId,
+      clientSecret,
+      authorizeUrl: OURA_AUTHORIZE_URL,
+      tokenUrl: OURA_TOKEN_URL,
+      refreshTokenUrl: OURA_TOKEN_URL,
+    };
   }
   if (clientId || clientSecret) {
     throw new TokenRequestError(
@@ -70,7 +82,19 @@ function getCredentials(): Credentials {
       true,
     );
   }
-  return { clientId: SHARED_CLIENT_ID, tokenUrl: TOKEN_RELAY_URL };
+  if (PROXY_TOKEN_URL.startsWith("PASTE_")) {
+    throw new TokenRequestError(
+      "The built-in Oura sign-in isn't set up in this build. Enter your own Oura app's Client ID and Client Secret in preferences.",
+      0,
+      true,
+    );
+  }
+  return {
+    clientId: SHARED_CLIENT_ID,
+    authorizeUrl: PROXY_AUTHORIZE_URL,
+    tokenUrl: PROXY_TOKEN_URL,
+    refreshTokenUrl: PROXY_REFRESH_TOKEN_URL,
+  };
 }
 
 let inFlight: Promise<string> | undefined;
@@ -119,7 +143,7 @@ async function resolveAccessToken(): Promise<string> {
     if (environment.launchType === LaunchType.Background) throw new NotSignedInError();
 
     const authRequest = await client.authorizationRequest({
-      endpoint: AUTHORIZE_URL,
+      endpoint: creds.authorizeUrl,
       clientId: creds.clientId,
       scope: SCOPES,
     });
@@ -157,14 +181,22 @@ async function storeTokens(creds: Credentials, response: OAuth.TokenResponse): P
 }
 
 async function requestTokens(creds: Credentials, params: Record<string, string>): Promise<OAuth.TokenResponse> {
-  const body = new URLSearchParams({ ...params, client_id: creds.clientId });
-  if (creds.clientSecret) body.set("client_secret", creds.clientSecret);
+  const url = params.grant_type === "refresh_token" ? creds.refreshTokenUrl : creds.tokenUrl;
+  const fields = { ...params, client_id: creds.clientId };
 
-  const response = await fetch(creds.tokenUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
-    body,
-  });
+  // Oura takes form-encoded bodies; Raycast's proxy takes JSON (as @raycast/utils sends it)
+  // and re-encodes for Oura with the secret added.
+  const response = creds.clientSecret
+    ? await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
+        body: new URLSearchParams({ ...fields, client_secret: creds.clientSecret }),
+      })
+    : await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": USER_AGENT },
+        body: JSON.stringify(fields),
+      });
 
   if (!response.ok) {
     const detail = await response.text();
@@ -192,7 +224,7 @@ function describeTokenError(status: number, detail: string, creds: Credentials):
   if (status >= 500) {
     return custom
       ? "Oura's sign-in service is unavailable. Try again shortly."
-      : "The Oura sign-in relay is unavailable. Try again shortly.";
+      : "Raycast's sign-in proxy or Oura is unavailable. Try again shortly.";
   }
   return `Oura sign-in failed (HTTP ${status}).`;
 }
