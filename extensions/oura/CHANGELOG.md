@@ -6,6 +6,9 @@
 - Your own Client ID and Secret are now optional, for anyone who prefers their own Oura app. Existing setups keep working.
 - Errors now explain what went wrong (bad credentials, expired session, inactive membership, rate limit) instead of always showing "Authorization Needed".
 - Expired or revoked sessions now recover with a fresh sign-in instead of failing.
+- Temporary sign-in problems, such as rate limits, no longer sign you out.
+- Fixed the Stress and Resilience commands' Root Search subtitles showing an old day's data as today's.
+- Fixed the Latest Oura Workouts command failing near the end of a month when given a number of days, and Try Again forgetting the number of days.
 - Requests only the Oura permissions the extension uses: email, personal, daily and workout.
 - Added a Privacy Policy and Terms of Use.
 - Fixed missing score gauge icons in the Readiness, Sleep and Activity commands.

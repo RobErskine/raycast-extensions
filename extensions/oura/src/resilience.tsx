@@ -6,7 +6,7 @@ import ErrorView from "./error-view";
 
 export default function Command() {
   const resilience = oura(
-    `usercollection/daily_resilience?start_date=${getDate(-14)}&end_date=${getDate()}`,
+    `usercollection/daily_resilience?start_date=${getDate(-14)}&end_date=${getDate(1)}`,
   ) as ResilienceResponse;
 
   if (resilience.isLoading) {
@@ -25,12 +25,13 @@ export default function Command() {
     );
   }
 
-  const rToday = resilience?.data?.data[0];
-  if (!resilience.isLoading) {
-    updateCommandMetadata({
-      subtitle: `Resilience: ${rToday.level} | Sleep: ${rToday.contributors.sleep_recovery} | Daytime: ${rToday.contributors.daytime_recovery} | Stress: ${rToday.contributors.stress}`,
-    });
-  }
+  // Look today up by date: Oura lists days oldest first, and today's entry is missing until the ring syncs.
+  const rToday = resilience.data.data.find((entry) => entry.day === getDate());
+  updateCommandMetadata({
+    subtitle: rToday
+      ? `Resilience: ${rToday.level} | Sleep: ${rToday.contributors.sleep_recovery} | Daytime: ${rToday.contributors.daytime_recovery} | Stress: ${rToday.contributors.stress}`
+      : "Resilience: no data yet today",
+  });
 
   const resilienceDays = [...resilience.data.data].reverse();
 

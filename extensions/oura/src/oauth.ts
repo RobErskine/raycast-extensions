@@ -1,4 +1,5 @@
 import { environment, getPreferenceValues, LaunchType, LocalStorage, OAuth } from "@raycast/api";
+import { randomUUID } from "node:crypto";
 
 const OURA_AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize";
 const OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token";
@@ -142,9 +143,17 @@ async function refresh(creds: Credentials): Promise<string | undefined> {
     refreshed.refresh_token ??= tokens.refreshToken;
     return await storeTokens(creds, refreshed);
   } catch (error) {
-    // A rejected refresh token (revoked, already used, or issued to another app) can't be
-    // retried, so drop it and sign in again. Other failures (network, 5xx) bubble up.
-    if (!(error instanceof TokenRequestError) || error.status === 0 || error.status >= 500) throw error;
+    // Only a 400 means Oura rejected this refresh token (revoked, already used, or issued to another
+    // app). Rate limits, proxy errors, bad custom credentials and outages are temporary or need the
+    // user to act, so keep the session and let the error show; signing out would force a new sign-in.
+    if (!(error instanceof TokenRequestError) || error.status !== 400) throw error;
+
+    // Refresh tokens are single-use: if another command refreshed with this one first, it stored a
+    // newer token set. Use that instead of deleting the session it just saved.
+    const current = await client.getTokens();
+    if (current?.accessToken && current.refreshToken && current.refreshToken !== tokens.refreshToken) {
+      return current.accessToken;
+    }
     await signOut();
     return undefined;
   }
@@ -183,8 +192,10 @@ async function usableTokens(creds: Credentials): Promise<OAuth.TokenSet | undefi
 }
 
 async function storeTokens(creds: Credentials, response: OAuth.TokenResponse): Promise<string> {
-  await client.setTokens(response);
+  // Record the owner first: a command reading in between must never see new tokens without an
+  // owner, or usableTokens would treat them as another app's and delete them.
   await LocalStorage.setItem(TOKEN_OWNER_KEY, creds.clientId);
+  await client.setTokens(response);
   return response.access_token;
 }
 
@@ -237,18 +248,43 @@ function describeTokenError(status: number, detail: string, creds: Credentials):
   return `Oura sign-in failed (HTTP ${status}).`;
 }
 
+interface Lock {
+  owner: string;
+  at: number;
+}
+
+async function readLock(): Promise<Lock | undefined> {
+  const raw = await LocalStorage.getItem<string>(LOCK_KEY);
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as Lock;
+  } catch {
+    return { owner: "", at: Number(raw) || 0 }; // a lock written by an earlier version
+  }
+}
+
+/**
+ * Runs fn while holding a lock shared by every command and widget of the extension.
+ * LocalStorage has no atomic compare-and-set, so after writing the lock we read it back and only
+ * proceed if it's still ours; a command that lost the race waits for the winner instead.
+ */
 async function withLock<T>(fn: () => Promise<T>): Promise<T> {
-  // A lock older than LOCK_STALE_MS belongs to a command that was killed mid-refresh.
+  const owner = randomUUID();
   for (;;) {
-    const held = Number(await LocalStorage.getItem<string>(LOCK_KEY));
-    if (!held || Date.now() - held > LOCK_STALE_MS) break;
-    await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+    const held = await readLock();
+    // A lock older than LOCK_STALE_MS belongs to a command that was killed mid-refresh.
+    if (held && Date.now() - held.at <= LOCK_STALE_MS) {
+      await new Promise((resolve) => setTimeout(resolve, LOCK_POLL_MS));
+      continue;
+    }
+    await LocalStorage.setItem(LOCK_KEY, JSON.stringify({ owner, at: Date.now() } satisfies Lock));
+    await new Promise((resolve) => setTimeout(resolve, 50)); // let a concurrent writer land
+    if ((await readLock())?.owner === owner) break;
   }
 
-  await LocalStorage.setItem(LOCK_KEY, Date.now().toString());
   try {
     return await fn();
   } finally {
-    await LocalStorage.removeItem(LOCK_KEY);
+    if ((await readLock())?.owner === owner) await LocalStorage.removeItem(LOCK_KEY);
   }
 }

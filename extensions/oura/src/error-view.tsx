@@ -44,11 +44,18 @@ export function describeError(error: Error): Problem {
   return { title: "Couldn't Load Oura Data", body: error.message };
 }
 
-async function relaunch() {
-  await launchCommand({ name: environment.commandName, type: LaunchType.UserInitiated });
+/** Reopens the current command, with the arguments it was launched with (e.g. Workouts' days). */
+async function relaunch(launchArguments?: Record<string, string>) {
+  await launchCommand({ name: environment.commandName, type: LaunchType.UserInitiated, arguments: launchArguments });
 }
 
-export default function ErrorView({ error }: { error: Error }) {
+export default function ErrorView({
+  error,
+  launchArguments,
+}: {
+  error: Error;
+  launchArguments?: Record<string, string>;
+}) {
   const problem = describeError(error);
 
   return (
@@ -56,14 +63,14 @@ export default function ErrorView({ error }: { error: Error }) {
       markdown={`# ${problem.title}\n\n${problem.body}`}
       actions={
         <ActionPanel>
-          <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={relaunch} />
+          <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={() => relaunch(launchArguments)} />
           {problem.offerReconnect && (
             <Action
               title="Reconnect Oura Account"
               icon={Icon.Link}
               onAction={async () => {
                 await signOut();
-                await relaunch();
+                await relaunch(launchArguments);
               }}
             />
           )}

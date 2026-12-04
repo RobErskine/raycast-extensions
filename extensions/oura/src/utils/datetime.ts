@@ -23,13 +23,9 @@ export function getTimeDifference(startDateTime: string, endDateTime: string): n
   return differenceInMinutes;
 }
 
+/** Start date for "the last N days", counting today: 1 → today, 14 → 13 days ago. */
 export function calculatePastDate(numberOfDays: number): string {
-  const currentDate = new Date();
-  currentDate.setDate(currentDate.getDate() - numberOfDays);
-
-  const year = currentDate.getFullYear().toString().padStart(4, "0");
-  const month = (currentDate.getMonth() + 1).toString().padStart(2, "0");
-  const day = (currentDate.getDate() + 1).toString().padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
+  // The old version added 1 to the day of the month without rolling over, so near a month's end it
+  // produced invalid dates such as "2026-10-32".
+  return getDate(-(Math.max(1, numberOfDays) - 1));
 }

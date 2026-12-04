@@ -54,7 +54,7 @@ export default function Command(props: LaunchProps<{ arguments: Arguments.Workou
   if (days) {
     daysAgo = calculatePastDate(parseInt(days));
   }
-  if (daysAgo === null || daysAgo === undefined || daysAgo === "0NaN-NaN-NaN") {
+  if (daysAgo === null || daysAgo === undefined || daysAgo.includes("NaN")) {
     return (
       <List>
         <List.Item
@@ -75,7 +75,7 @@ export default function Command(props: LaunchProps<{ arguments: Arguments.Workou
   }
 
   if (workouts.error) {
-    return <ErrorView error={workouts.error} />;
+    return <ErrorView error={workouts.error} launchArguments={props.arguments} />;
   }
 
   const wToday = workouts?.data.data.reverse();

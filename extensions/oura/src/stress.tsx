@@ -6,7 +6,9 @@ import { StressResponse } from "./types";
 import ErrorView from "./error-view";
 
 export default function Command() {
-  const stress = oura(`usercollection/daily_stress?start_date=${getDate(-14)}&end_date=${getDate()}`) as StressResponse;
+  const stress = oura(
+    `usercollection/daily_stress?start_date=${getDate(-14)}&end_date=${getDate(1)}`,
+  ) as StressResponse;
 
   if (stress.isLoading) {
     return <List isLoading={stress.isLoading} />;
@@ -24,12 +26,13 @@ export default function Command() {
     );
   }
 
-  const sToday = stress?.data?.data[0];
-  if (!stress.isLoading) {
-    updateCommandMetadata({
-      subtitle: `Stress: ${sToday.day_summary} | Stress High: ${minutesFormatted(sToday.stress_high / 60)} | Recovery High: ${minutesFormatted(sToday.recovery_high / 60)}`,
-    });
-  }
+  // Look today up by date: Oura lists days oldest first, and today's entry is missing until the ring syncs.
+  const sToday = stress.data.data.find((entry) => entry.day === getDate());
+  updateCommandMetadata({
+    subtitle: sToday
+      ? `Stress: ${sToday.day_summary} | Stress High: ${minutesFormatted(sToday.stress_high / 60)} | Recovery High: ${minutesFormatted(sToday.recovery_high / 60)}`
+      : "Stress: no data yet today",
+  });
 
   const stressDays = [...stress.data.data].reverse();
 
