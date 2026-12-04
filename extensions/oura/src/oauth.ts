@@ -7,9 +7,12 @@ const OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token";
 // Oura requires the client secret for every token request; the proxy URLs carry it encrypted
 // and the proxy adds it server-side, so the secret never ships in the extension.
 const SHARED_CLIENT_ID = "22106d07-0aa1-4ea2-a0d3-73bec7dd7a43";
-const PROXY_AUTHORIZE_URL = "PASTE_PROXY_AUTHORIZE_URL";
-const PROXY_TOKEN_URL = "PASTE_PROXY_TOKEN_URL";
-const PROXY_REFRESH_TOKEN_URL = "PASTE_PROXY_REFRESH_TOKEN_URL";
+const PROXY_AUTHORIZE_URL =
+  "https://oauth.raycast.com/v1/authorize/2.4pSeRJcTgJ8DD4VauaEzx8Usui-av8BZD_xd2q1tMGp28elzh32RgUux40HVnsrXMDVXPX4rdiDrtHUyH28E8kw0-VDz3zZyIZqGnyC7UV0epqCrPhgVvSIy9DktCsCeQBHa64cyxwjPAPhtiC22jiF93csybyDSlNqrrSlIsQ";
+const PROXY_TOKEN_URL =
+  "https://oauth.raycast.com/v1/token/2.N26qRVFszKArNny23DqISTKuEjwvNN-5e2wcvOYruCGAB1er4kYGzBSJ2N4xdtbIm-BSZDmdwwS5DdlXNFZob1DDe3Kn12IgeTPws9UCzjHJN4uDSr67gWxqflRTQOTldui8AVKEFAUyYI7Hz03_8TodEEpWU5sqMg";
+const PROXY_REFRESH_TOKEN_URL =
+  "https://oauth.raycast.com/v1/refresh-token/2.CWGDI_cp9Y78sIRS0KowOp020bTGIkpx_Nd8Dv6k_YYiPzSIHjkmkUVADVT75HS64Qr-CRqVRT2S_OFfMTPNluoa1BLZzGxeVJlq3eK_HXghxroIRvk3znG7SGpQqBEQVaHvp8m8Pg8L_BakpAF02SjutPQji23VzA";
 
 // Only the scopes the commands read: personal info (incl. email), daily summaries, workouts.
 const SCOPES = "email personal daily workout";
@@ -78,13 +81,6 @@ function getCredentials(): Credentials {
   if (clientId || clientSecret) {
     throw new TokenRequestError(
       "Only one of Client ID and Client Secret is set. Fill in both to use your own Oura app, or clear both to use the built-in sign-in.",
-      0,
-      true,
-    );
-  }
-  if (PROXY_TOKEN_URL.startsWith("PASTE_")) {
-    throw new TokenRequestError(
-      "The built-in Oura sign-in isn't set up in this build. Enter your own Oura app's Client ID and Client Secret in preferences.",
       0,
       true,
     );
