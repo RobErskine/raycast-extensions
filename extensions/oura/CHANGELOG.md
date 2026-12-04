@@ -8,6 +8,8 @@
 - Expired or revoked sessions now recover with a fresh sign-in instead of failing.
 - Requests only the Oura permissions the extension uses: email, personal, daily and workout.
 - Added a Privacy Policy and Terms of Use.
+- Fixed missing score gauge icons in the Readiness, Sleep and Activity commands.
+- Updated to the latest Raycast API.
 
 ## [Added Menu Bar Command] - 2026-03-16
 
